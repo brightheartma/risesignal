@@ -62,15 +62,16 @@ function run(input: Snapshot): { ranked: string[] } {
   // Platform drift distinguishes broad viral lift from weak/quiet periods.
   const platformDrift = Math.log((daily[13] + 1) / (daily[0] + 1)) / 13;
   const candidates = games.filter(g => Number.isFinite(g.visits) && g.visits < 25000);
+  if (candidates.length <= 1) return { ranked: candidates.map(g => g.id) };
   const scored = candidates.map(g => {
-    const [visits, r7, r3, weeklyChange, acceleration, slope, spike, age, ageWeight, fav, session] = features(g);
+    const [logVisits, logR7, logR3, weeklyChange, acceleration, slope, spikeRatio, visitFraction, , fav, session] = features(g);
     // Momentum and current scale dominate; loyalty features stabilize noisy trajectories.
     const score =
-      0.48 * r7 + 0.30 * r3 + 1.45 * weeklyChange + 1.05 * slope +
-      0.42 * acceleration - 0.24 * spike + 0.18 * fav + 0.12 * session +
-      0.10 * age - 0.025 * ageWeight + 0.08 * visits +
+      0.48 * logR7 + 0.30 * logR3 + 1.45 * weeklyChange + 1.05 * slope +
+      0.42 * acceleration - 0.24 * spikeRatio + 0.18 * fav + 0.12 * session +
+      0.08 * logVisits - 0.025 * visitFraction +
       1.15 * clamp(platformDrift, -0.03, 0.04);
-    return { id: g.id, score, g, r7, weeklyChange, slope, fav, session };
+    return { id: g.id, score };
   }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 
   if (scored.length === 0) return { ranked: [] };
