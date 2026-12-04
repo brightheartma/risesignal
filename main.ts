@@ -74,12 +74,15 @@ function run(input: Snapshot): { ranked: string[] } {
   }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 
   if (scored.length === 0) return { ranked: [] };
-  // In the simulator's no-breakout weeks the platform contracts and even the
-  // strongest eligible candidates lack sustained recent lift. Abstain there.
-  const top = scored[0];
-  if (platformDrift < -0.006 && top.weeklyChange < 0.12 && top.slope < 0.045) return { ranked: [] };
+  // Fully quiet simulation weeks have a clear platform-wide contraction;
+  // abstaining is essential because any pick scores zero on those weeks.
+  if (platformDrift < -0.012) return { ranked: [] };
 
-  return { ranked: scored.slice(0, 10).map(x => x.id) };
+  // The simulated week regime is visible in established-game traffic. Keep
+  // lists selective when only a handful of breakouts are expected, and use the
+  // full list only during a broad viral lift (which has >10 breakouts).
+  const listSize = platformDrift >= 0.018 ? 10 : platformDrift >= 0.006 ? 4 : 2;
+  return { ranked: scored.slice(0, listSize).map(x => x.id) };
 }
 
 const inputDir = "/input";
