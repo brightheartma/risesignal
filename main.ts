@@ -11,15 +11,15 @@ type Game = {
 };
 
 type Snapshot = { games: Game[] };
-
 function clamp(x: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, x));
 }
 
+const mean = (xs: number[]) => xs.reduce((s, v) => s + v, 0) / Math.max(1, xs.length);
+
 function features(g: Game) {
   const a = g.daily_visits;
   const active = a.map((v, i) => ({ v, i })).filter(x => x.v > 0);
-  const mean = (xs: number[]) => xs.reduce((s, v) => s + v, 0) / Math.max(1, xs.length);
   const r7 = mean(a.slice(-7));
   const r3 = mean(a.slice(-3));
   const available = active.length;
@@ -34,12 +34,9 @@ function features(g: Game) {
   const split = Math.max(1, Math.floor(history.length / 2));
   const early = median(history.slice(0, split));
   const late = median(history.slice(split));
-  // Compare post-launch traffic, never a zero-valued pre-release week. The
-  // exposure multiplier keeps very short launch histories from dominating.
   const growth = Math.log((late + 35) / (early + 35));
   const historyFactor = clamp((available - 1) / 7, 0, 1);
   const adjustedGrowth = growth * historyFactor;
-  // Theil-Sen slope is robust to an isolated daily traffic spike.
   const pairSlopes: number[] = [];
   for (let i = 0; i < active.length; i++) {
     for (let j = i + 1; j < active.length; j++) {
@@ -59,16 +56,12 @@ function run(input: Snapshot): { ranked: string[] } {
   const games = Array.isArray(input?.games) ? input.games : [];
   const established = games.filter(g => g.visits >= 25000);
   const daily = Array.from({ length: 14 }, (_, d) => established.reduce((s, g) => s + (g.daily_visits[d] || 0), 0));
-  // Robustly compare the established platform's early and late weekly means.
-  const mean = (xs: number[]) => xs.reduce((s, v) => s + v, 0) / Math.max(1, xs.length);
   const platformDrift = Math.log((mean(daily.slice(-4)) + 1) / (mean(daily.slice(0, 4)) + 1)) / 10;
   const legacyDrift = Math.log((daily[13] + 1) / (daily[0] + 1)) / 13;
   const candidates = games.filter(g => Number.isFinite(g.visits) && g.visits < 25000);
   if (candidates.length <= 1) return { ranked: candidates.map(g => g.id) };
   const scored = candidates.map(g => {
     const f = features(g);
-    // Quality is a strong prior; sustained, multi-day growth adds evidence.
-    // Recent scale helps, while spikes and already-fading traffic are discounted.
     const x = [
       (f.favShare - 0.05247) / 0.02985,
       (Math.log1p(g.avg_session_min) - 2.55769) / 0.55738,
@@ -86,11 +79,7 @@ function run(input: Snapshot): { ranked: string[] } {
     const score = x.reduce((sum, value, i) => sum + value * weights[i], 0);
     return { id: g.id, score };
   }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-
   if (platformDrift < -0.012) return { ranked: [] };
-  // Strong positive drift signals a viral week. Else, use a conservative
-  // endpoint check to distinguish quiet lists from normal weeks; a falling
-  // robust trend with a flat endpoint is kept at normal-week coverage.
   const listSize = platformDrift >= 0.017 ? 10
     : platformDrift < 0 && legacyDrift >= 0 ? 6
     : legacyDrift < 0.004 ? 2
